@@ -123,6 +123,20 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
 .veh.sel i{outline:3px solid #fff;outline-offset:2px}
 @keyframes ring{0%{transform:scale(.4);opacity:.95}100%{transform:scale(1.5);opacity:0}}
 .vlist{margin-top:10px}
+/* voos */
+.plane{width:30px;height:30px;display:grid;place-items:center;cursor:pointer}
+.plane svg{width:26px;height:26px;fill:var(--c,#64748b);stroke:#fff;stroke-width:1.1;paint-order:stroke;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5));transition:transform .6s linear}
+.plane .cs{position:absolute;left:24px;top:2px;padding:1px 5px;border-radius:5px;background:rgba(15,23,42,.85);color:#fff;font:600 10px Inter,system-ui,sans-serif;white-space:nowrap;display:none;pointer-events:none}
+.zoomed .plane .cs,.plane.sel .cs{display:block}
+.plane.over svg{width:20px;height:20px;opacity:.8}
+.plane.dim{opacity:.3}
+.plane.hide{display:none}
+.plane.sel svg{width:34px;height:34px}
+.plane.sel::before{content:"";position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;border:3px solid var(--c);animation:ring 1.8s ease-out infinite;pointer-events:none}
+.fchips{display:flex;flex-wrap:wrap;gap:6px}
+.chip.arr.on{background:#10b981;border-color:#10b981}.chip.dep.on{background:#f97316;border-color:#f97316}
+.chip.gnd.on{background:#64748b;border-color:#64748b}.chip.over.on{background:#3b82f6;border-color:#3b82f6}
+.kind{display:inline-block;padding:1px 7px;border-radius:6px;font-size:11px;font-weight:700;color:#fff;background:var(--c)}
 @media(prefers-reduced-motion:reduce){.veh.hl::before{animation:none;opacity:.5}}
 .stopdot{width:12px;height:12px;border-radius:50%;background:#fff;border:3px solid var(--accent);box-shadow:0 0 0 4px rgba(91,140,255,.28)}
 .maplibregl-ctrl-bottom-right{margin-bottom:0}
@@ -151,6 +165,10 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
   <button class="fab glass" id="bAlerts" title="Avisos" aria-label="Avisos">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>
     <span class="dot" id="alertCount" hidden>0</span>
+  </button>
+  <button class="fab glass" id="bFlights" title="Voos" aria-label="Voos">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l1.8 7.2L22 13v2l-8.2-1.6L13 20l2 1.5V23l-3-.8-3 .8v-1.5l2-1.5-.8-6.6L2 15v-2l8.2-3.8z"/></svg>
+    <span class="dot" id="flightCount" hidden>0</span>
   </button>
   <button class="fab glass" id="bTheme" title="Tema" aria-label="Alternar tema">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
@@ -305,7 +323,7 @@ function open(title,html,chips){
   $('pTitle').textContent=title;$('pBody').innerHTML=html;$('pChips').innerHTML=chips||'';
   $('panel').classList.add('open');
 }
-const closePanel=()=>{$('panel').classList.remove('open');selectedId=null;lineFilter=null;renderVehicles();setStatus(`${vehicles.length} veículos em circulação`)};
+const closePanel=()=>{$('panel').classList.remove('open');selectedId=null;lineFilter=null;selFlight=null;renderVehicles();if(typeof renderFlights==='function')renderFlights();setStatus(`${vehicles.length} veículos em circulação`)};
 $('pClose').onclick=closePanel;
 
 function showVehicle(id,fly){
@@ -341,6 +359,125 @@ function setLine(id,fit){
   if(fit&&f.length){const b=new maplibregl.LngLatBounds();f.forEach(v=>b.extend([v.longitude,v.latitude]));map.fitBounds(b,{padding:{top:140,bottom:80,left:60,right:60},maxZoom:15,duration:900})}
 }
 
+/* ===== voos (ADS-B) ===== */
+const LOCAL=['localhost','127.0.0.1'].includes(location.hostname);
+const PROD_FLIGHTS_API='';   // URL do Cloudflare Worker, ex.: https://liive-flights.o-seu-nome.workers.dev/flights
+const FLIGHTS_API=LOCAL?'/flights':PROD_FLIGHTS_API;
+const FLIGHT_POLL_MS=4000;   // o proxy guarda 3 s em cache; os aviões movem-se suavemente entre atualizações
+const AIRPORTS=[
+  {code:'LIS',name:'Aeroporto Humberto Delgado',lat:38.7742,lon:-9.1342,r:6,main:true},
+  {code:'MPX',name:'Base do Montijo',lat:38.7039,lon:-8.9731,r:4},
+  {code:'CAT',name:'Aeródromo de Cascais (Tires)',lat:38.7256,lon:-9.3553,r:3},
+  {code:'ALV',name:'Aeródromo de Alverca',lat:38.8831,lon:-9.0303,r:3},
+  {code:'SIN',name:'Base de Sintra',lat:38.8311,lon:-9.3397,r:4},
+];
+const KIND={arr:{label:'Chegada',color:'#10b981'},dep:{label:'Partida',color:'#f97316'},gnd:{label:'No solo',color:'#64748b'},over:{label:'Em voo',color:'#3b82f6'}};
+let flights=[],flightMarkers=new Map(),selFlight=null,flightPolling=false,flightsErr=false,flightSig='';
+const fFilter={arr:true,dep:true,gnd:true,over:true};
+const rad=x=>x*Math.PI/180;
+function distKm(a,b,c,d){const dl=rad(d-b),p=rad(a),q=rad(c);const x=Math.sin((q-p)/2)**2+Math.cos(p)*Math.cos(q)*Math.sin(dl/2)**2;return 12742*Math.asin(Math.sqrt(x))}
+function bearing(a,b,c,d){const y=Math.sin(rad(d-b))*Math.cos(rad(c)),x=Math.cos(rad(a))*Math.sin(rad(c))-Math.sin(rad(a))*Math.cos(rad(c))*Math.cos(rad(d-b));return(Math.atan2(y,x)*180/Math.PI+360)%360}
+const angDiff=(a,b)=>Math.abs(((a-b+540)%360)-180);
+/* A fonte ADS-B não indica origem/destino: a classificação é estimada pela posição, altitude e rumo. */
+function classify(f){
+  let best=null,bd=1e9;
+  for(const ap of AIRPORTS){const d=distKm(f.lat,f.lon,ap.lat,ap.lon);if(d<bd){bd=d;best=ap}}
+  const gnd=f.alt==='ground';
+  const alt=typeof f.alt==='number'?f.alt:0;
+  const br=f.br??0;
+  let kind='over';
+  if(gnd)kind='gnd';
+  else if(!gnd&&bd<=45&&alt<=10000){
+    const toward=f.track!=null&&angDiff(f.track,bearing(f.lat,f.lon,best.lat,best.lon))<50;
+    if(br>400||(br>=-100&&!toward&&alt<4000&&bd<15))kind='dep';
+    else if(br<-300||(toward&&alt<6000&&bd<30))kind='arr';
+  }
+  return {kind,apt:best,dist:bd};
+}
+async function loadFlights(){
+  if(!FLIGHTS_API||flightPolling||document.hidden)return;
+  flightPolling=true;
+  try{
+    const r=await fetch(FLIGHTS_API,{cache:'no-store'});
+    if(!r.ok)throw new Error(r.status);
+    const j=await r.json();
+    flights=(j.ac||[]).filter(f=>!/^(TWR|GND|GRND)$/.test(f.type)&&!/^C/.test(f.cat)).map(f=>({...f,...classify(f)}));
+    flightsErr=false;renderFlights(true);
+  }catch(e){flightsErr=true}
+  finally{flightPolling=false}
+}
+const planeColor=f=>KIND[f.kind].color;
+function renderFlights(refreshPanel){
+  const focus=!!lineFilter||!!selectedId;
+  const seen=new Set();
+  for(const f of flights){
+    seen.add(f.hex);
+    let m=flightMarkers.get(f.hex);
+    if(!m){
+      const el=document.createElement('div');el.className='plane';
+      el.innerHTML='<svg viewBox="0 0 24 24"><path d="M12 2l1.8 7.2L22 13v2l-8.2-1.6L13 20l2 1.5V23l-3-.8-3 .8v-1.5l2-1.5-.8-6.6L2 15v-2l8.2-3.8z"/></svg><span class="cs"></span>';
+      el.onclick=e=>{e.stopPropagation();showFlight(el._hex,true)};
+      m=new maplibregl.Marker({element:el}).setLngLat([f.lon,f.lat]).addTo(map);
+      m._el=el;flightMarkers.set(f.hex,m);
+    }
+    const el=m._el;el._hex=f.hex;
+    moveMarker(m,f.lon,f.lat);
+    el.style.setProperty('--c',planeColor(f));
+    el.firstChild.style.transform=`rotate(${f.track||0}deg)`;
+    el.lastChild.textContent=f.flight||f.reg||f.hex;
+    el.classList.toggle('over',f.kind==='over');
+    el.classList.toggle('sel',selFlight===f.hex);
+    el.classList.toggle('hide',!fFilter[f.kind]);
+    el.classList.toggle('dim',focus&&selFlight!==f.hex);
+    el.style.zIndex=selFlight===f.hex?40:f.kind==='over'?2:12;
+  }
+  for(const [h,m] of flightMarkers)if(!seen.has(h)){anims.delete(m);m.remove();flightMarkers.delete(h)}
+  const n=flights.filter(f=>f.kind!=='over').length;
+  $('flightCount').textContent=n;$('flightCount').hidden=!n;
+  if(refreshPanel&&$('panel').classList.contains('open')){
+    if($('pTitle').textContent==='Voos')paintFlightsList();
+    else if($('pTitle').textContent==='Voo'&&selFlight)showFlight(selFlight,false);
+  }
+}
+const fmtAlt=a=>a==='ground'?'No solo':typeof a==='number'?Math.round(a*0.3048).toLocaleString('pt-PT')+' m':'–';
+const fmtSpd=g=>typeof g==='number'?Math.round(g*1.852)+' km/h':'–';
+function showFlight(hex,fly){
+  const f=flights.find(x=>x.hex===hex);if(!f)return;
+  selFlight=hex;renderFlights();
+  const k=KIND[f.kind];
+  open('Voo',`
+    <div class="hero"><span class="badge" style="background:${k.color}">✈</span>
+      <div><b>${esc(f.flight||f.reg||f.hex)}</b><small>${esc(f.type||'')}${f.reg?' · '+esc(f.reg):''}</small></div></div>
+    <div class="kv">
+      <div><small>Situação</small><b><span class="kind" style="--c:${k.color}">${k.label}</span>${f.kind==='arr'||f.kind==='dep'||f.kind==='gnd'?' · '+esc(f.apt.code):''}</b></div>
+      <div><small>Altitude</small><b>${fmtAlt(f.alt)}</b></div>
+      <div><small>Velocidade</small><b>${fmtSpd(f.gs)}</b></div>
+      <div><small>Rumo</small><b>${f.track!=null?Math.round(f.track)+'°':'–'}</b></div>
+      <div><small>Razão vertical</small><b>${f.br!=null?Math.round(f.br*0.3048)+' m/min':'–'}</b></div>
+      <div><small>Distância a ${esc(f.apt.code)}</small><b>${f.dist.toFixed(1)} km</b></div>
+    </div>
+    <button class="btn" id="fBack">Ver todos os voos</button>`);
+  $('fBack').onclick=()=>{selFlight=null;renderFlights();showFlights()};
+  if(fly)map.flyTo({center:[f.lon,f.lat],zoom:Math.max(map.getZoom(),11),speed:1.4});
+}
+function paintFlightsList(){
+  const chip=(k,t)=>`<button class="chip ${k} ${fFilter[k]?'on':''}" data-k="${k}">${t} ${flights.filter(f=>f.kind===k).length}</button>`;
+  $('pChips').innerHTML='<div class="fchips">'+chip('arr','Chegadas')+chip('dep','Partidas')+chip('gnd','No solo')+chip('over','Sobrevoo')+'</div>';
+  $('pChips').querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{fFilter[b.dataset.k]=!fFilter[b.dataset.k];renderFlights();paintFlightsList()});
+  const order={arr:0,dep:1,gnd:2,over:3};
+  const list=flights.filter(f=>fFilter[f.kind]).sort((a,b)=>order[a.kind]-order[b.kind]||a.dist-b.dist).slice(0,80);
+  $('pBody').innerHTML=!FLIGHTS_API?'<div class="empty">O serviço de voos ainda não está configurado.</div>':
+    flightsErr&&!flights.length?'<div class="empty">Sem ligação aos dados de voos.</div>':
+    list.length?list.map(f=>{const k=KIND[f.kind];return `<button class="res" data-f="${esc(f.hex)}"><span class="badge" style="background:${k.color}">${esc(f.kind==='arr'?'↓':f.kind==='dep'?'↑':f.kind==='gnd'?'•':'→')}</span><span><b>${esc(f.flight||f.reg||f.hex)} <span style="font-weight:400;color:var(--muted)">${esc(f.type)}</span></b><small>${k.label}${f.kind!=='over'?' · '+esc(f.apt.code):''} · ${fmtAlt(f.alt)} · ${fmtSpd(f.gs)}</small></span></button>`}).join(''):'<div class="empty">Sem voos neste momento.</div>';
+  $('pBody').querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>showFlight(b.dataset.f,true));
+}
+function showFlights(){
+  open('Voos','');paintFlightsList();
+}
+$('bFlights').onclick=()=>$('panel').classList.contains('open')&&$('pTitle').textContent==='Voos'?closePanel():showFlights();
+const zoomedClass=()=>$('map').classList.toggle('zoomed',map.getZoom()>=10.5);
+map.on('zoom',zoomedClass);zoomedClass();
+
 /* alerts */
 function showAlerts(){
   const now=Date.now();
@@ -367,12 +504,14 @@ function renderResults(){
   if(!t){res.classList.remove('open');return}
   const L=[...lines.values()].filter(l=>norm(l.short_name+' '+l.long_name).includes(t)).sort((a,b)=>(norm(a.short_name)===t?-1:0)-(norm(b.short_name)===t?-1:0)).slice(0,6);
   const V=t.length>=2?vehicles.filter(v=>norm((v.vehicle_id||'').replace(/^\[.*?\]/,'')).includes(t)).slice(0,5):[];
+  const F=t.length>=2?flights.filter(f=>norm(f.flight+' '+f.reg+' '+f.type).includes(t)).slice(0,5):[];
   const A=alerts.filter(a=>norm(a.title).includes(t)).slice(0,3);
   const S=stops?stops.filter(s=>s.n.includes(t)).slice(0,8):[];
   let h='';
   if(L.length)h+='<div class="sec">Linhas</div>'+L.map(l=>`<button class="res" data-line="${esc(l._id)}"><span class="badge" style="background:${lineColor(l)}">${esc(l.short_name)}</span><span><b>${esc(l.long_name)}</b></span></button>`).join('');
   if(S.length)h+='<div class="sec">Paragens</div>'+S.map(s=>`<button class="res" data-stop="${esc(s.id)}"><span class="badge" style="background:var(--accent)">●</span><span><b>${esc(s.name)}</b><small>${esc(s.loc)} · ${esc(s.id)}</small></span></button>`).join('');
   if(V.length)h+='<div class="sec">Veículos</div>'+V.map(v=>{const l=lineByVehicle(v);return `<button class="res" data-veh="${esc(v.vehicle_id||v._id)}"><span class="badge" style="background:${lineColor(l)}">${esc(v.route_short_name||'–')}</span><span><b>Veículo ${esc((v.vehicle_id||'').replace(/^\[.*?\]/,''))}</b><small>${esc(l?.long_name||'')}</small></span></button>`}).join('');
+  if(F.length)h+='<div class="sec">Voos</div>'+F.map(f=>`<button class="res" data-flight="${esc(f.hex)}"><span class="badge" style="background:${KIND[f.kind].color}">✈</span><span><b>${esc(f.flight||f.reg||f.hex)}</b><small>${KIND[f.kind].label} · ${esc(f.type)}</small></span></button>`).join('');
   if(A.length)h+='<div class="sec">Avisos</div>'+A.map(a=>`<button class="res" data-alert="1"><span class="badge" style="background:var(--warn);color:#111">!</span><span><b>${esc(a.title)}</b></span></button>`).join('');
   if(!stops)h+='<div class="empty">A carregar paragens…</div>';
   else if(!h)h='<div class="empty">Sem resultados.</div>';
@@ -384,6 +523,7 @@ res.addEventListener('click',e=>{
   const b=e.target.closest('.res');if(!b)return;
   if(b.dataset.line)setLine(b.dataset.line,true);
   else if(b.dataset.veh)showVehicle(b.dataset.veh,true);
+  else if(b.dataset.flight)showFlight(b.dataset.flight,true);
   else if(b.dataset.stop){const s=stops.find(x=>x.id===b.dataset.stop);goStop(s)}
   else showAlerts();
   res.classList.remove('open');q.blur();
@@ -410,7 +550,7 @@ $('bLoc').onclick=()=>{
 };
 const zoomClass=()=>$('map').classList.toggle('far',map.getZoom()<13);
 map.on('zoom',zoomClass);zoomClass();
-map.on('click',()=>{res.classList.remove('open');if(selectedId)closePanel()});
+map.on('click',()=>{res.classList.remove('open');if(selectedId||selFlight)closePanel()});
 
 /* boot */
 (async()=>{
@@ -420,6 +560,8 @@ map.on('click',()=>{res.classList.remove('open');if(selectedId)closePanel()});
   get('alerts').then(a=>{alerts=a;const n=a.filter(x=>!x.active_period_end_date||x.active_period_end_date>Date.now()).length;
     $('alertCount').textContent=n;$('alertCount').hidden=!n}).catch(()=>{});
   setInterval(loadVehicles,POLL_MS);
+  loadFlights();setInterval(loadFlights,FLIGHT_POLL_MS);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadFlights()});
   setInterval(()=>{if(selectedId&&$('pTitle').textContent==='Veículo')showVehicle(selectedId,false)},POLL_MS);
 })();
 </script>
