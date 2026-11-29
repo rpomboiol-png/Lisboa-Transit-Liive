@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="light dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<title>LISBOA Transport Liive</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css'">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f6f7fb;--surface:rgba(255,255,255,.82);--solid:#fff;--text:#0f172a;--muted:#64748b;--line:rgba(15,23,42,.08);
+  --accent:#2563eb;--accent-2:#7c3aed;--shadow:0 10px 30px -10px rgba(15,23,42,.25),0 2px 6px rgba(15,23,42,.06);
+  --warn:#f59e0b;--ok:#10b981;
+}
+:root[data-theme=dark]{
+  --bg:#0b1020;--surface:rgba(20,26,46,.78);--solid:#141a2e;--text:#e8ecf7;--muted:#8a94b2;--line:rgba(255,255,255,.08);
+  --accent:#5b8cff;--accent-2:#a78bfa;--shadow:0 10px 30px -10px rgba(0,0,0,.6),0 2px 6px rgba(0,0,0,.3);
+}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--bg);color:var(--text);font:14px/1.4 Inter,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;overflow:hidden;-webkit-text-size-adjust:100%;text-size-adjust:100%;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+#map{position:fixed;top:0;right:0;bottom:0;left:0}
+.glass{background:var(--solid);background:var(--surface);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);border:1px solid var(--line);box-shadow:var(--shadow)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;-webkit-appearance:none;appearance:none;touch-action:manipulation}
+.hdr{position:fixed;top:0;left:0;right:0;z-index:7;display:flex;align-items:center;justify-content:space-between;gap:12px;height:calc(52px + env(safe-area-inset-top));padding:env(safe-area-inset-top) max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));border-radius:0;border-width:0 0 1px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;letter-spacing:.01em;white-space:nowrap;min-width:0}
+.brand .logo{flex:none;width:28px;height:28px;border-radius:9px;display:grid;place-items:center;color:#fff;background:#2563eb;background:linear-gradient(135deg,var(--accent),var(--accent-2))}
+.brand em{font-style:normal;color:var(--accent)}
+.by{font-size:10.5px;color:var(--muted);letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.by b{font-weight:600;color:var(--text)}
+@media(max-width:420px){.brand{font-size:14px}.brand .logo{display:none}.by{font-size:9px}}
+.maplibregl-canvas{outline:0}
+#nogl{display:none;position:fixed;top:0;right:0;bottom:0;left:0;place-items:center;text-align:center;padding:24px;z-index:2}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* search */
+.top{position:fixed;top:calc(68px + env(safe-area-inset-top));left:max(16px,env(safe-area-inset-left));right:16px;max-width:420px;z-index:5}
+.search{display:flex;align-items:center;gap:10px;height:48px;padding:0 16px;border-radius:16px}
+.search svg{flex:none;color:var(--muted)}
+.search input{flex:1;min-width:0;border:0;background:none;color:var(--text);font:500 16px Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;outline:0;-webkit-appearance:none;appearance:none}
+.search input::-webkit-search-cancel-button,.search input::-webkit-search-decoration{-webkit-appearance:none}
+.search input::placeholder{color:var(--muted)}
+.results{margin-top:8px;border-radius:16px;max-height:min(60vh,460px);overflow:auto;padding:6px;display:none}
+.results.open{display:block}
+.res{display:flex;align-items:center;gap:12px;width:100%;padding:10px;border-radius:12px;text-align:left}
+.res:hover,.res:focus-visible{background:var(--line)}
+.res small{display:block;color:var(--muted);font-size:12px}
+.res b{font-weight:600}
+.empty{padding:16px;color:var(--muted);text-align:center}
+.sec{padding:8px 10px 4px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.badge{flex:none;min-width:38px;height:26px;padding:0 8px;border-radius:8px;display:grid;place-items:center;font-weight:700;font-size:12px;color:#fff}
+
+/* side controls */
+.ctrls{position:fixed;right:max(16px,env(safe-area-inset-right));top:calc(68px + env(safe-area-inset-top));display:flex;flex-direction:column;gap:8px;z-index:4}
+.fab{width:44px;height:44px;border-radius:14px;display:grid;place-items:center}
+.fab:hover{transform:translateY(-1px)}
+.fab.primary{background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#fff;border:0}
+.fab .dot{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:9px;background:var(--warn);color:#111;font-size:11px;font-weight:700;display:grid;place-items:center;padding:0 4px}
+.fab{position:relative}
+
+/* status pill */
+.status{position:fixed;left:16px;bottom:max(16px,env(safe-area-inset-bottom));z-index:3;display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;font-weight:500;font-size:13px}
+.pulse{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 rgba(16,185,129,.6);animation:p 2s infinite}
+@keyframes p{70%{box-shadow:0 0 0 8px rgba(16,185,129,0)}100%{box-shadow:0 0 0 0 rgba(16,185,129,0)}}
+.status.loading .pulse{background:var(--warn);animation:none}
+
+/* panel */
+.panel{position:fixed;z-index:6;background:var(--solid);border:1px solid var(--line);box-shadow:var(--shadow);display:flex;flex-direction:column;transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+.panel{top:calc(68px + env(safe-area-inset-top));right:72px;width:380px;max-height:calc(100% - 150px);border-radius:20px;transform:translateX(130%);overflow:hidden}
+.panel.open{transform:none}
+.ph{display:flex;align-items:center;justify-content:space-between;padding:16px 18px 10px}
+.ph h2{font-size:17px;font-weight:700}
+.x{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;color:var(--muted)}
+.x:hover{background:var(--line)}
+.pb{overflow:auto;padding:4px 14px 16px}
+.alert{padding:14px;border:1px solid var(--line);border-radius:14px;margin-bottom:10px}
+.alert h3{font-size:14px;font-weight:600;margin:6px 0 4px}
+.alert p{color:var(--muted);font-size:13px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.alert.open p{-webkit-line-clamp:unset}
+.tag{display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600;background:rgba(245,158,11,.2);color:#b45309}
+:root[data-theme=dark] .tag{color:#fbbf24}
+.alert a{display:inline-block;margin-top:8px;color:var(--accent);font-weight:600;font-size:13px;text-decoration:none}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 18px 8px}
+.chip{padding:5px 11px;border-radius:999px;border:1px solid var(--line);font-size:12px;font-weight:500}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.kv div{padding:10px 12px;border-radius:12px;background:var(--bg)}
+.kv small{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+.kv b{font-weight:600;font-size:14px;word-break:break-word}
+.hero{display:flex;gap:12px;align-items:center;padding:4px 4px 0}
+.hero .badge{height:36px;min-width:52px;font-size:16px;border-radius:10px}
+.hero b{font-size:16px}
+.hero small{color:var(--muted);display:block}
+.hero>div:last-child{min-width:0}
+.btn{margin-top:12px;width:100%;height:42px;border-radius:12px;background:var(--bg);border:1px solid var(--line);font-weight:600}
+.btn:hover{border-color:var(--accent)}
+
+@media(max-width:700px){
+  .top{right:76px}
+  .panel{top:auto;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;max-height:55vh;max-height:55dvh;transform:translateY(130%)}
+  .status{bottom:auto;top:calc(124px + env(safe-area-inset-top));left:16px}
+}
+
+/* vehicle markers */
+.veh{width:26px;height:26px;display:grid;place-items:center;cursor:pointer}
+.veh i{position:relative;display:grid;place-items:center;min-width:26px;height:20px;padding:0 5px;border-radius:7px;font:700 10px Inter,system-ui,sans-serif;font-style:normal;color:#fff;background:var(--c,#2563eb);border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);white-space:nowrap;transition:transform .2s,opacity .2s}
+.far .veh{width:12px;height:12px}
+.far .veh i{font-size:0;min-width:10px;width:10px;height:10px;padding:0;border-radius:50%;border-width:1.5px}
+/* destaque */
+.veh.dim i{opacity:.28;filter:grayscale(.7)}
+.veh.dim{pointer-events:auto}
+.far .veh.dim i{transform:scale(.7)}
+.veh.hl{width:34px;height:34px}
+.veh.hl i{min-width:34px;height:26px;font-size:13px;border-radius:10px;border-width:3px;transform:none;box-shadow:0 4px 14px rgba(0,0,0,.5)}
+.far .veh.hl i{font-size:12px;min-width:30px;width:auto;height:24px;padding:0 6px;border-radius:9px;border-width:3px}
+.veh.hl::before{content:"";position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(255,255,255,.25);border:3px solid var(--c,#2563eb);animation:ring 1.8s ease-out infinite;pointer-events:none}
+.veh.sel i{outline:3px solid #fff;outline-offset:2px}
+@keyframes ring{0%{transform:scale(.4);opacity:.95}100%{transform:scale(1.5);opacity:0}}
+.vlist{margin-top:10px}
+@media(prefers-reduced-motion:reduce){.veh.hl::before{animation:none;opacity:.5}}
+.stopdot{width:12px;height:12px;border-radius:50%;background:#fff;border:3px solid var(--accent);box-shadow:0 0 0 4px rgba(91,140,255,.28)}
+.maplibregl-ctrl-bottom-right{margin-bottom:0}
+.maplibregl-ctrl-attrib{font-size:10px}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="nogl" class="glass"><div><b>Não foi possível iniciar o mapa.</b><br><span style="color:var(--muted)"></span></div></div>
+<noscript><p style="position:fixed;top:70px;left:16px">Ative o JavaScript para ver o mapa.</p></noscript>
+
+<header class="hdr glass">
+  <div class="brand"><span class="logo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="14" rx="3"/><path d="M4 11h16M8 21l1.5-4M16 21l-1.5-4M8 14h.01M16 14h.01"/></svg></span><span>LISBOA Transport <em>Liive</em></span></div>
+  <div class="by">developed by <b>RICARDO POMBO</b></div>
+</header>
+
+<div class="top">
+  <label class="search glass">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" type="search" placeholder="Pesquisar linhas, paragens, avisos…" autocomplete="off" aria-label="Pesquisar">
+  </label>
+  <div id="results" class="results glass" role="listbox"></div>
+</div>
+
+<div class="ctrls">
+  <button class="fab glass" id="bAlerts" title="Avisos" aria-label="Avisos">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>
+    <span class="dot" id="alertCount" hidden>0</span>
+  </button>
+  <button class="fab glass" id="bTheme" title="Tema" aria-label="Alternar tema">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+  </button>
+  <button class="fab primary" id="bLoc" title="A minha localização" aria-label="A minha localização">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M3 11 21 3l-8 18-2-8z"/></svg>
+  </button>
+</div>
+
+<div class="status glass" id="status"><span class="pulse"></span><span id="statusTxt">A carregar…</span></div>
+
+<aside class="panel" id="panel" aria-live="polite">
+  <div class="ph"><h2 id="pTitle"></h2><button class="x" id="pClose" aria-label="Fechar">✕</button></div>
+  <div id="pChips" class="chips"></div>
+  <div class="pb" id="pBody"></div>
+</aside>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>window.maplibregl||document.write('<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"><\/script>')</script>
+<script>
+const API='https://go.tmlmobilidade.pt/hub/api/v1/0XJC9/';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const norm=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+const STYLE={light:'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json',dark:'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'};
+const EFFECT={DETOUR:'Desvio',SIGNIFICANT_DELAYS:'Atrasos',ACCESSIBILITY_ISSUE:'Acessibilidade',ADDITIONAL_SERVICE:'Reforço',STOP_MOVED:'Paragem movida',MODIFIED_SERVICE:'Serviço alterado',REDUCED_SERVICE:'Serviço reduzido',NO_SERVICE:'Sem serviço',OTHER_EFFECT:'Outro'};
+const STATUS={STOPPED_AT:'Parado numa paragem',IN_TRANSIT_TO:'A caminho da paragem',INCOMING_AT:'A chegar à paragem'};
+
+const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+let theme=store.get('nav-theme')||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');
+document.documentElement.dataset.theme=theme;
+
+/* Mapa de reserva (raster OpenStreetMap): não depende de vetores, fontes nem sprites,
+   por isso funciona onde o estilo vetorial da CARTO falha (redes móveis, Android antigo…). */
+const RASTER={version:8,sources:{osm:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,maxzoom:19,attribution:'© OpenStreetMap contributors'}},layers:[{id:'osm',type:'raster',source:'osm'}]};
+let usingRaster=false,mapReady=false;
+function mapProblem(msg){const n=$('nogl');n.firstElementChild.lastElementChild.textContent=msg;n.style.display='grid'}
+
+let map;
+try{
+  if(typeof maplibregl==='undefined')throw new Error('lib');
+  const c=document.createElement('canvas');
+  if(!(c.getContext('webgl2')||c.getContext('webgl')||c.getContext('experimental-webgl')))throw new Error('webgl');
+  map=new maplibregl.Map({container:'map',style:STYLE[theme],center:[-9.15,38.75],zoom:10.2,attributionControl:{compact:true},failIfMajorPerformanceCaveat:false});
+  map.addControl(new maplibregl.NavigationControl({showCompass:false}),'bottom-right');
+  const useRaster=()=>{if(usingRaster)return;usingRaster=true;try{map.setStyle(RASTER)}catch(e){}};
+  map.on('load',()=>{mapReady=true});
+  map.on('error',e=>{
+    const m=String(e&&e.error&&e.error.message||'');
+    if(!mapReady&&!/tile/i.test(m))useRaster();            // o estilo não carregou
+  });
+  setTimeout(()=>{if(!map.isStyleLoaded()&&!mapReady)useRaster()},7000);  // rede lenta/bloqueada
+  setTimeout(()=>{if(!usingRaster&&!map.loaded())useRaster()},15000);
+  const fit=()=>map.resize();
+  addEventListener('load',()=>setTimeout(fit,300));
+  addEventListener('orientationchange',()=>setTimeout(fit,300));
+}catch(e){
+  const lib=e.message==='lib';
+  mapProblem(lib?'Não foi possível carregar a biblioteca do mapa. Verifique a ligação à Internet e recarregue a página.':'O seu navegador precisa de WebGL. Ative a aceleração por hardware (Chrome: Definições › Sistema) ou atualize o navegador / Android System WebView.');
+  map={on(){},addControl(){},getZoom:()=>12,flyTo(){},fitBounds(){},setStyle(){},isStyleLoaded:()=>false,loaded:()=>false};
+  const stub=function(){return{getLngLat:()=>({lng:0,lat:0}),setLngLat(){return this},addTo(){return this},remove(){}}};
+  const lb=function(){return{extend(){}}};
+  window.maplibregl=Object.assign({},window.maplibregl,{Marker:stub,LngLatBounds:lb});
+}
+
+let vehicles=[],lines=new Map(),alerts=[],stops=null,stopsLoading=null;
+let markers=new Map(),selectedId=null,lineFilter=null,stopMarker=null;
+
+const lineByVehicle=v=>{
+  if(!v.route_id)return null;
+  const ag=v.route_id.match(/^\[(.*?)\]/)?.[1];
+  return [...lines.values()].find(x=>x.agency_id===ag&&x.short_name===v.route_short_name)||null;
+};
+const lineColor=l=>l?.color||'#475569';
+
+async function get(p){const r=await fetch(API+p);if(!r.ok)throw new Error(p);return (await r.json()).data}
+
+/* Atualização quase instantânea: o servidor publica lotes de posições a cada ~10 s,
+   por isso consultamos a cada 2 s e só redesenhamos quando chegam dados novos. */
+const POLL_MS=2000;
+let polling=false,lastSig='';
+async function loadVehicles(){
+  if(polling||document.hidden)return;
+  polling=true;
+  try{
+    const r=await fetch(API+'vehicles/positions',{cache:'no-store'});
+    if(!r.ok)throw new Error(r.status);
+    const data=(await r.json()).data;
+    let sig=data.length+':';let mx=0,sum=0;for(const v of data){if(v.received_at>mx)mx=v.received_at;sum+=v.received_at%100003}
+    sig+=mx+':'+sum;
+    vehicles=data;
+    if(sig!==lastSig){
+      lastSig=sig;renderVehicles();
+      const n=filtered().length;
+      setStatus(lineFilter?`Linha ${lines.get(lineFilter)?.short_name}: ${n} em circulação`:`${n} veículos em circulação`);
+    }
+  }catch(e){setStatus('Sem ligação — a tentar de novo…',true);lastSig=''}
+  finally{polling=false}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadVehicles()});
+
+/* movimento suave entre posições */
+const anims=new Map();let raf=0;
+function moveMarker(m,lng,lat){
+  const from=m.getLngLat();
+  if(from.lng===lng&&from.lat===lat)return;
+  anims.set(m,{fl:from.lng,ft:from.lat,tl:lng,tt:lat,t0:performance.now()});
+  if(!raf)raf=requestAnimationFrame(tick);
+}
+function tick(now){
+  const DUR=2000;
+  for(const [m,a] of anims){
+    const k=Math.min(1,(now-a.t0)/DUR),e=1-Math.pow(1-k,3);
+    m.setLngLat([a.fl+(a.tl-a.fl)*e,a.ft+(a.tt-a.ft)*e]);
+    if(k>=1)anims.delete(m);
+  }
+  raf=anims.size?requestAnimationFrame(tick):0;
+}
+function setStatus(t,load){$('statusTxt').textContent=t;$('status').classList.toggle('loading',!!load)}
+const filtered=()=>lineFilter?vehicles.filter(v=>lineByVehicle(v)?._id===lineFilter):vehicles;
+
+function renderVehicles(){
+  const seen=new Set();
+  const focus=!!lineFilter||!!selectedId;
+  for(const v of vehicles){
+    if(v.latitude==null||v.longitude==null)continue;
+    seen.add(v._id);
+    let m=markers.get(v._id);
+    const l=lineByVehicle(v);
+    const vid=v.vehicle_id||v._id;
+    if(!m){
+      const el=document.createElement('div');el.className='veh';
+      el.innerHTML=`<i></i>`;
+      el.onclick=e=>{e.stopPropagation();showVehicle(el._vid,true)};
+      m=new maplibregl.Marker({element:el}).setLngLat([v.longitude,v.latitude]).addTo(map);
+      m._el=el;markers.set(v._id,m);
+    }
+    m._el._vid=vid;
+    moveMarker(m,v.longitude,v.latitude);
+    const i=m._el.firstChild;i.textContent=v.route_short_name||'·';m._el.style.setProperty('--c',lineColor(l));
+    const sel=selectedId===vid;
+    const hl=sel||(lineFilter&&l?._id===lineFilter);
+    m._el.classList.toggle('sel',sel);
+    m._el.classList.toggle('hl',!!hl);
+    m._el.classList.toggle('dim',focus&&!hl);
+    m._el.style.zIndex=sel?30:hl?20:1;
+  }
+  for(const [id,m] of markers)if(!seen.has(id)){anims.delete(m);m.remove();markers.delete(id)}
+}
+
+function open(title,html,chips){
+  $('pTitle').textContent=title;$('pBody').innerHTML=html;$('pChips').innerHTML=chips||'';
+  $('panel').classList.add('open');
+}
+const closePanel=()=>{$('panel').classList.remove('open');selectedId=null;lineFilter=null;renderVehicles();setStatus(`${vehicles.length} veículos em circulação`)};
+$('pClose').onclick=closePanel;
+
+function showVehicle(id,fly){
+  const v=vehicles.find(x=>(x.vehicle_id||x._id)===id);if(!v)return;
+  selectedId=id;renderVehicles();
+  const l=lineByVehicle(v);
+  const ago=Math.max(0,Math.round((Date.now()-v.received_at)/1000));
+  open('Veículo',`
+    <div class="hero"><span class="badge" style="background:${lineColor(l)}">${esc(v.route_short_name||'–')}</span>
+      <div><b>${esc(l?.long_name||'Linha '+(v.route_short_name||''))}</b><small>${esc(STATUS[v.current_status]||'')}</small></div></div>
+    <div class="kv">
+      <div><small>Veículo</small><b>${esc((v.vehicle_id||'').replace(/^\[.*?\]/,''))||'–'}</b></div>
+      <div><small>Velocidade</small><b>${v.speed!=null?Math.round(v.speed*3.6)+' km/h':'–'}</b></div>
+      <div><small>Direção</small><b>${v.bearing!=null?Math.round(v.bearing)+'°':'–'}</b></div>
+      <div><small>Atualizado</small><b>há ${ago}s</b></div>
+    </div>
+    ${l?`<button class="btn" id="onlyLine">Destacar todos da linha ${esc(l.short_name)}</button>`:''}`);
+  if(l)$('onlyLine').onclick=()=>setLine(l._id,true);
+  if(fly)map.flyTo({center:[v.longitude,v.latitude],zoom:Math.max(map.getZoom(),15),speed:1.4});
+}
+
+function setLine(id,fit){
+  lineFilter=id;selectedId=null;renderVehicles();
+  const l=lines.get(id);
+  if(!id){setStatus(`${vehicles.length} veículos em circulação`);return}
+  const f=filtered();
+  setStatus(f.length?`Linha ${l.short_name}: ${f.length} em circulação`:`Linha ${l.short_name}: sem veículos neste momento`);
+  const list=f.map(v=>`<button class="res" data-v="${esc(v.vehicle_id||v._id)}"><span class="badge" style="background:${lineColor(l)}">${esc((v.vehicle_id||'').replace(/^\[.*?\]/,'')||'–')}</span><span><b>${esc(STATUS[v.current_status]||'Em circulação')}</b><small>Ver no mapa</small></span></button>`).join('');
+  open(`Linha ${l.short_name}`,`<div class="hero"><span class="badge" style="background:${lineColor(l)}">${esc(l.short_name)}</span><div><b>${esc(l.long_name)}</b><small>${f.length} veículos agora</small></div></div><div class="vlist">${list||'<div class="empty">Sem veículos em circulação nesta linha.</div>'}</div>`,
+    `<button class="chip on" id="clr">Limpar destaque ✕</button>`);
+  $('clr').onclick=()=>{setLine(null);closePanel()};
+  $('pBody').querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>showVehicle(b.dataset.v,true));
+  if(fit&&f.length){const b=new maplibregl.LngLatBounds();f.forEach(v=>b.extend([v.longitude,v.latitude]));map.fitBounds(b,{padding:{top:140,bottom:80,left:60,right:60},maxZoom:15,duration:900})}
+}
+
+/* alerts */
+function showAlerts(){
+  const now=Date.now();
+  const act=alerts.filter(a=>!a.active_period_end_date||a.active_period_end_date>now);
+  open('Avisos de serviço',act.length?act.map((a,i)=>`
+    <div class="alert" data-i="${i}">
+      <span class="tag">${esc(EFFECT[a.effect]||a.effect)}</span>
+      <h3>${esc(a.title)}</h3><p>${esc(a.description)}</p>
+      ${a.info_url?`<a href="${esc(a.info_url)}" target="_blank" rel="noopener">Mais informação →</a>`:''}
+    </div>`).join(''):'<div class="empty">Sem avisos ativos.</div>');
+  $('pBody').querySelectorAll('.alert').forEach(el=>el.onclick=e=>{if(e.target.tagName!=='A')el.classList.toggle('open')});
+}
+$('bAlerts').onclick=()=>$('panel').classList.contains('open')&&$('pTitle').textContent==='Avisos de serviço'?closePanel():showAlerts();
+
+/* search */
+const q=$('q'),res=$('results');
+async function ensureStops(){
+  if(stops)return;
+  stopsLoading??=get('network/stops').then(s=>stops=s.map(x=>({id:x._id,name:x.name,loc:x.municipality_name,lat:x.latitude,lng:x.longitude,n:norm(x.name+' '+x.municipality_name+' '+x._id)})));
+  return stopsLoading;
+}
+function renderResults(){
+  const t=norm(q.value.trim());
+  if(!t){res.classList.remove('open');return}
+  const L=[...lines.values()].filter(l=>norm(l.short_name+' '+l.long_name).includes(t)).sort((a,b)=>(norm(a.short_name)===t?-1:0)-(norm(b.short_name)===t?-1:0)).slice(0,6);
+  const V=t.length>=2?vehicles.filter(v=>norm((v.vehicle_id||'').replace(/^\[.*?\]/,'')).includes(t)).slice(0,5):[];
+  const A=alerts.filter(a=>norm(a.title).includes(t)).slice(0,3);
+  const S=stops?stops.filter(s=>s.n.includes(t)).slice(0,8):[];
+  let h='';
+  if(L.length)h+='<div class="sec">Linhas</div>'+L.map(l=>`<button class="res" data-line="${esc(l._id)}"><span class="badge" style="background:${lineColor(l)}">${esc(l.short_name)}</span><span><b>${esc(l.long_name)}</b></span></button>`).join('');
+  if(S.length)h+='<div class="sec">Paragens</div>'+S.map(s=>`<button class="res" data-stop="${esc(s.id)}"><span class="badge" style="background:var(--accent)">●</span><span><b>${esc(s.name)}</b><small>${esc(s.loc)} · ${esc(s.id)}</small></span></button>`).join('');
+  if(V.length)h+='<div class="sec">Veículos</div>'+V.map(v=>{const l=lineByVehicle(v);return `<button class="res" data-veh="${esc(v.vehicle_id||v._id)}"><span class="badge" style="background:${lineColor(l)}">${esc(v.route_short_name||'–')}</span><span><b>Veículo ${esc((v.vehicle_id||'').replace(/^\[.*?\]/,''))}</b><small>${esc(l?.long_name||'')}</small></span></button>`}).join('');
+  if(A.length)h+='<div class="sec">Avisos</div>'+A.map(a=>`<button class="res" data-alert="1"><span class="badge" style="background:var(--warn);color:#111">!</span><span><b>${esc(a.title)}</b></span></button>`).join('');
+  if(!stops)h+='<div class="empty">A carregar paragens…</div>';
+  else if(!h)h='<div class="empty">Sem resultados.</div>';
+  res.innerHTML=h;res.classList.add('open');
+}
+q.addEventListener('focus',()=>ensureStops().then(renderResults));
+q.addEventListener('input',()=>{renderResults();ensureStops().then(renderResults)});
+res.addEventListener('click',e=>{
+  const b=e.target.closest('.res');if(!b)return;
+  if(b.dataset.line)setLine(b.dataset.line,true);
+  else if(b.dataset.veh)showVehicle(b.dataset.veh,true);
+  else if(b.dataset.stop){const s=stops.find(x=>x.id===b.dataset.stop);goStop(s)}
+  else showAlerts();
+  res.classList.remove('open');q.blur();
+});
+document.addEventListener('click',e=>{if(!e.target.closest('.top'))res.classList.remove('open')});
+function goStop(s){
+  stopMarker?.remove();
+  const el=document.createElement('div');el.className='stopdot';
+  stopMarker=new maplibregl.Marker({element:el}).setLngLat([s.lng,s.lat]).addTo(map);
+  map.flyTo({center:[s.lng,s.lat],zoom:16.5});
+  open(s.name,`<div class="kv"><div><small>Município</small><b>${esc(s.loc)}</b></div><div><small>ID da paragem</small><b>${esc(s.id)}</b></div></div>`);
+}
+
+/* theme + location */
+$('bTheme').onclick=()=>{
+  theme=theme==='dark'?'light':'dark';store.set('nav-theme',theme);
+  document.documentElement.dataset.theme=theme;if(!usingRaster)map.setStyle(STYLE[theme]);
+};
+$('bLoc').onclick=()=>{
+  if(!navigator.geolocation)return setStatus('Localização não suportada');
+  navigator.geolocation.getCurrentPosition(
+    p=>map.flyTo({center:[p.coords.longitude,p.coords.latitude],zoom:15}),
+    ()=>setStatus('Localização indisponível (requer HTTPS e permissão)'),{enableHighAccuracy:true,timeout:10000});
+};
+const zoomClass=()=>$('map').classList.toggle('far',map.getZoom()<13);
+map.on('zoom',zoomClass);zoomClass();
+map.on('click',()=>{res.classList.remove('open');if(selectedId)closePanel()});
+
+/* boot */
+(async()=>{
+  setStatus('A carregar…',true);
+  try{(await get('network/lines')).forEach(l=>lines.set(l._id,l))}catch(e){}
+  await loadVehicles();
+  get('alerts').then(a=>{alerts=a;const n=a.filter(x=>!x.active_period_end_date||x.active_period_end_date>Date.now()).length;
+    $('alertCount').textContent=n;$('alertCount').hidden=!n}).catch(()=>{});
+  setInterval(loadVehicles,POLL_MS);
+  setInterval(()=>{if(selectedId&&$('pTitle').textContent==='Veículo')showVehicle(selectedId,false)},POLL_MS);
+})();
+</script>
+</body>
+</html>
